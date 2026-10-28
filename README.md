@@ -1,0 +1,110 @@
+# StegaTrack
+
+Trace a leaked photo of an exam paper back to the **center** whose copy it was.
+
+The publisher prints a slightly different copy for every center. In each
+copy, selected words are moved about 0.17 mm left or right in a pattern unique
+to that center. Nobody can see it, but a photo of even part of a page shows
+which pattern it carries.
+
+## Workflow
+
+```bash
+python -m venv .venv
+.venv/Scripts/python -m pip install -r requirements.txt
+
+# 1. once per exam: analyse the paper (keep the output folder private)
+.venv/Scripts/python -m stegatrack prepare exam.pdf --centers centers.csv --out exam_key
+
+# 2. one marked PDF per center -> print each at 100% scale
+.venv/Scripts/python -m stegatrack embed --exam exam_key --out to_print
+
+# 3. a leak appears: trace it (several photos of the same copy can be given together)
+.venv/Scripts/python -m stegatrack trace --exam exam_key leak1.jpg leak2.jpg
+```
+
+`centers.csv` has one `code,name` per line (a header row is fine). You can
+also pass a number, e.g. `--centers 500`, to get codes C0001…C0500.
+
+Example output:
+
+```
+VERDICT: MATCH   (47 word slots read)
+  -> C0007   z=6.85  chance an innocent center scores this high: 1e-7
+  margin over next center: 3.77 z
+```
+
+| Verdict | Meaning |
+|---|---|
+| `MATCH` | One center, with under a 1-in-a-million chance of being wrong (accounting for all centers). |
+| `MULTIPLE_MATCHES` | Two or more centers each clearly match: the leak combines copies (whole pages or cut-and-pasted parts). |
+| `INCONCLUSIVE` | The top center is suspicious but the evidence is too thin. Get more photos or more of the page. |
+| `NO_MATCH` | Not a marked copy, or the photo is unreadable. |
+
+## How it works
+
+- **prepare** renders every page at 300 dpi and finds word triples (left,
+  middle, right) on each line. It stores the clean pages, their word slots,
+  and image features used to recognise pages in photos.
+- **embed** gives every center an independent random left/right pattern per
+  page and moves each middle word 2 px accordingly. The output PDF is a
+  300 dpi image per page at the original page size.
+- **trace**
+  1. Recognises which page a photo shows: features first, then a pixel-level
+     overlay check, since exam pages repeat words and layout.
+  2. Aligns the photo to the page (homography, then a smooth field for lens
+     distortion and curl).
+  3. Measures each visible middle word against its two neighbours.
+  4. Scores every center:
+     `z = Σ shift·pattern / √Σ shift²`.
+
+  For a wrong center this score is exactly mean 0, variance 1 however noisy
+  the photo is, so the false-accusation chance is computed, not guessed. The
+  true center scores about √(words read). Each photo and each half page is
+  also scored separately (with the threshold raised to match) to catch copies
+  assembled from more than one center.
+
+## How much of a page is needed
+
+From the simulated tests on a question-paper layout (~140 word slots per A4 page):
+
+| Leak | Words read | Result |
+|---|---|---|
+| Full page (good, hard, WhatsApp-compressed, ~3 MP) | 130–148 | MATCH, z ≈ 12 |
+| Half page | 72 | MATCH, z ≈ 8.5 |
+| Quarter page | 47 | MATCH, z ≈ 6.9 (also with 5000 centers) |
+| One question | 28 | INCONCLUSIVE, z ≈ 5.3 (true center is still top) |
+| Three single-question photos | 79 | MATCH, z ≈ 8.8 |
+| Unmarked original | — | NO_MATCH |
+| Page 1 from center A + page 2 from B | 280 | MULTIPLE_MATCHES (A, B) |
+| One page, top half A + bottom half B | 140 | MULTIPLE_MATCHES (A, B) |
+
+Rule of thumb: about 40 readable words are needed for a MATCH with
+500–5000 centers.
+
+```bash
+.venv/Scripts/python tools/run_tests.py            # runs all 20 scenarios
+.venv/Scripts/python tools/run_tests.py --centers 5000
+```
+
+## Practical notes
+
+- **Keep `exam_key/` secret.** With it, someone could read or forge marks.
+- **Print at 100% scale** from the generated PDFs. "Fit to page" is usually
+  still fine (alignment handles scale), but test it with your printer.
+- **Batch speed:** about 0.12 s per page per center on 12 cores. A 30-page
+  paper for 5000 centers is about 5 hours and about 10 MB per center PDF.
+- Text is rasterised at 300 dpi in the output PDFs (`--dpi 600` for sharper
+  print, at 4× the size).
+
+## Limits
+
+- **Simulated only so far.** Print a few copies on the real printer and
+  paper, photograph them and trace them before relying on this.
+- **Retyped or handwritten leaks** carry no mark. Pair this with per-center
+  question order or wording if that matters.
+- **Collusion:** centers comparing their physical copies could find and
+  scramble the moved words. Mixed copies are flagged (`MULTIPLE_MATCHES`)
+  rather than blamed on one center, but deliberate scrambling is not prevented.
+- **Sparse pages** (diagrams, formulas only) have few movable words; `prepare`
+  prints the slot count per page.
