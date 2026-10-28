@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StegaTrack · Invisible word-shift fingerprints</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400..700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314213D'/%3E%3Crect x='7' y='9' width='8' height='3' rx='1.5' fill='%23F4F1EA'/%3E%3Crect x='17' y='9' width='8' height='3' rx='1.5' fill='%23F0A35E'/%3E%3Crect x='7' y='15' width='18' height='3' rx='1.5' fill='%23F4F1EA'/%3E%3Crect x='7' y='21' width='11' height='3' rx='1.5' fill='%23F4F1EA'/%3E%3C/svg%3E">
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="#top" aria-label="StegaTrack home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#14213D"/><rect x="7" y="9" width="8" height="3" rx="1.5" fill="#F4F1EA"/><rect x="17" y="9" width="8" height="3" rx="1.5" fill="#F0A35E"/><rect x="7" y="15" width="18" height="3" rx="1.5" fill="#F4F1EA"/><rect x="7" y="21" width="11" height="3" rx="1.5" fill="#F4F1EA"/></svg>
+      <span>StegaTrack</span>
+    </a>
+    <nav class="links">
+      <a href="#encode">Encode</a>
+      <a href="#trace">Decode</a>
+      <a href="#how">How it works</a>
+    </nav>
+    <button class="btn ghost small" id="sessionsBtn" type="button">Previous papers</button>
+  </div>
+</header>
+
+<section class="hero" id="top">
+  <div class="wrap hero-in">
+    <p class="eyebrow light">Word-shift steganography · forensic traitor tracing</p>
+    <h1>Every copy of the paper carries its own invisible signature.</h1>
+    <p class="lede">Upload a question paper, type the message each copy should carry, and download marked PDFs. Selected words move by 0.17&nbsp;mm in a secret pattern. A phone photo of a leaked page brings the message back, with the odds of a false accusation.</p>
+    <div class="hero-stats">
+      <div><b>0.17&nbsp;mm</b><span>word shift at 300&nbsp;dpi</span></div>
+      <div><b>0</b><span>pixels changed outside the moved words</span></div>
+      <div><b>≤&nbsp;10⁻⁶</b><span>false-accusation chance for a MATCH</span></div>
+    </div>
+    <div class="hero-cta">
+      <a class="btn primary" href="#encode">Encode a paper</a>
+      <a class="btn outline-light" href="#how">See how it works</a>
+    </div>
+  </div>
+  <div class="hero-art" aria-hidden="true">
+    <div class="sheet">
+      <i style="width:72%"></i><i style="width:88%"></i><i class="shift r" style="width:64%"></i>
+      <i style="width:80%"></i><i class="shift l" style="width:70%"></i><i style="width:84%"></i>
+      <i style="width:52%"></i><i class="shift r" style="width:76%"></i><i style="width:66%"></i>
+    </div>
+  </div>
+</section>
+
+<main>
+<!-- ============================== ENCODE ============================== -->
+<section class="block" id="encode">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="eyebrow">Step 1</p>
+      <h2>Encode a question paper</h2>
+      <p class="muted">Each message becomes one uniquely marked copy, for example one per exam centre.</p>
+    </div>
+
+    <form id="encodeForm" class="card grid-2" autocomplete="off">
+      <div class="col">
+        <h3><span class="num">1</span>Question paper</h3>
+        <label class="drop" id="paperDrop">
+          <input type="file" id="paperInput" accept="application/pdf,.pdf" hidden>
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 6h14l10 10v24a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M28 6v10h10" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M24 34V22m-5 5 5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="drop-title" id="paperName">Drop the PDF here, or click to choose</span>
+          <span class="drop-sub" id="paperSub">Up to 30 pages · text-heavy pages carry the most marks</span>
+        </label>
+
+        <h3 class="mt"><span class="num">3</span>Mark strength</h3>
+        <div class="seg" role="radiogroup" aria-label="Mark strength">
+          <label><input type="radio" name="strength" value="subtle" checked><span><b>Subtle</b> 2&nbsp;px · 0.17&nbsp;mm</span></label>
+          <label><input type="radio" name="strength" value="strong"><span><b>Strong</b> 3&nbsp;px · 0.25&nbsp;mm</span></label>
+        </div>
+        <p class="hint">Subtle is the tested default. Strong reads better from poor photos but is easier to spot side by side.</p>
+      </div>
+
+      <div class="col">
+        <div class="row-between">
+          <h3><span class="num">2</span>Messages to encode</h3>
+          <button type="button" class="link" id="bulkToggle">Paste a list</button>
+        </div>
+        <div id="msgList" class="msg-list"></div>
+        <textarea id="bulkText" class="bulk" rows="7" hidden placeholder="One message per line, e.g.&#10;Centre 017 · JSS College, Mysuru&#10;Centre 042 · RV College, Bengaluru"></textarea>
+        <div class="row-between">
+          <button type="button" class="btn ghost small" id="addMsg">+ Add another copy</button>
+          <span class="muted small" id="msgCount"></span>
+        </div>
+        <div class="note">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 9v5M10 6.2v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <p>The paper itself carries a secret pattern, not readable letters. Your message is kept in the private key with that pattern, so only the key holder can read it back from a leak.</p>
+        </div>
+      </div>
+
+      <div class="form-foot">
+        <p class="err" id="encodeErr" role="alert"></p>
+        <button class="btn primary big" id="encodeBtn" type="submit">Encode paper</button>
+      </div>
+    </form>
+
+    <!-- progress -->
+    <div class="card progress" id="progressCard" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <div class="grow">
+        <p class="p-step" id="pStep">Starting…</p>
+        <div class="bar"><i id="pBar"></i></div>
+        <p class="muted small">Pages are rendered at 300 dpi and every word triple is measured. This takes a few seconds per page.</p>
+      </div>
+    </div>
+
+    <!-- results -->
+    <div id="results" hidden>
+      <div class="card result-head">
+        <div>
+          <p class="eyebrow">Encoded</p>
+          <h3 class="title" id="rTitle"></h3>
+          <p class="muted" id="rSub"></p>
+        </div>
+        <div class="result-actions">
+          <a class="btn outline" id="zipBtn" href="#">Download all (ZIP)</a>
+          <button class="btn ghost" id="newBtn" type="button">Encode another paper</button>
+        </div>
+      </div>
+      <div class="page-chips" id="pageChips"></div>
+      <div class="copies" id="copies"></div>
+
+      <div class="card viewer" id="viewer">
+        <div class="viewer-top">
+          <div>
+            <p class="eyebrow">Inspect a copy</p>
+            <h3 id="vTitle"></h3>
+          </div>
+          <div class="viewer-ctrl">
+            <select id="vCopy" aria-label="Copy"></select>
+            <select id="vPage" aria-label="Page"></select>
+            <div class="tabs" role="tablist">
+              <button type="button" role="tab" data-mode="compare" class="on">Compare</button>
+              <button type="button" role="tab" data-mode="reveal">Reveal marks</button>
+            </div>
+          </div>
+        </div>
+        <div class="stage" id="stage">
+          <div class="cmp" id="cmp">
+            <img id="imgMarked" alt="Marked page">
+            <div class="cmp-top" id="cmpTop"><img id="imgOrig" alt="Original page"></div>
+            <div class="cmp-handle" id="cmpHandle"><span></span></div>
+            <span class="tag l">Original</span><span class="tag r">Marked</span>
+          </div>
+          <div class="reveal" id="reveal" hidden>
+            <img id="imgReveal" alt="Moved words highlighted">
+            <div class="legend"><span><i class="dot right"></i>moved right</span><span><i class="dot left"></i>moved left</span></div>
+          </div>
+          <div class="lens" id="lens" hidden></div>
+        </div>
+        <p class="muted small center" id="vHint">Drag the divider to compare. Hold the pointer over the page for a 1:1 magnifier.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== TRACE ============================== -->
+<section class="block alt" id="trace">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="eyebrow">Step 2</p>
+      <h2>Decode the hidden message</h2>
+      <p class="muted" id="traceIntro">Upload an encoded PDF, or photos of a printed copy. The decoder works out which paper and which copy it is by itself.</p>
+    </div>
+
+    <div class="card trace" id="traceCard">
+      <div class="tabs big" role="tablist">
+        <button type="button" data-ttab="upload" class="on">Decode a file</button>
+        <button type="button" data-ttab="sim">Simulate a phone photo</button>
+      </div>
+
+      <div class="ttab" id="ttab-upload">
+        <p class="muted">Drop in a downloaded encoded PDF to check it decodes, or photos of a printed copy. Several photos of the same copy are combined.</p>
+        <label class="drop slim" id="photoDrop">
+          <input type="file" id="photoInput" accept="application/pdf,.pdf,image/*" multiple hidden>
+          <span class="drop-title" id="photoName">Drop the encoded PDF or photos here, or click to choose</span>
+          <span class="drop-sub">PDF, JPG or PNG · up to 12 files of one copy</span>
+        </label>
+        <button class="btn primary" id="upBtn" type="button" disabled>Decode</button>
+      </div>
+
+      <div class="ttab" id="ttab-sim" hidden>
+        <p class="muted" id="simNeed">Encode a paper first, or open one from <button class="link" type="button" data-open-sessions>previous papers</button>.</p>
+        <div id="simBody" hidden>
+        <p class="muted">Pick a copy, and the camera simulator prints and photographs it: perspective, blur, uneven light, noise and JPEG. The tracer is not told which copy it was.</p>
+        <div class="sim-grid">
+          <label class="fld"><span>Leaked copy</span><select id="sCopy"></select></label>
+          <label class="fld"><span>Page</span><select id="sPage"></select></label>
+          <label class="fld"><span>Camera</span>
+            <select id="sPreset">
+              <option value="scan">Flat scan</option>
+              <option value="good" selected>Phone photo</option>
+              <option value="hard">Tilted, blurry photo</option>
+              <option value="whatsapp">Forwarded on WhatsApp</option>
+              <option value="extreme">Extreme: 3 MP, heavy blur</option>
+            </select></label>
+          <label class="fld"><span>How much is visible</span>
+            <select id="sCrop">
+              <option value="full" selected>Whole page</option>
+              <option value="half">Top half</option>
+              <option value="quarter">A quarter</option>
+              <option value="question">One question</option>
+            </select></label>
+        </div>
+        <button class="btn primary" id="simBtn" type="button">Photograph it and decode</button>
+        </div>
+      </div>
+      <p class="err" id="traceErr" role="alert"></p>
+    </div>
+
+    <div class="card busy" id="traceBusy" hidden><div class="spinner"></div><p>Finding the paper and page, aligning it and measuring every word…</p></div>
+
+    <div class="card verdict" id="verdict" hidden>
+      <div class="v-photo"><img id="vPhoto" alt="The traced photo"><p class="muted small" id="vPhotoCap"></p></div>
+      <div class="v-body">
+        <span class="badge" id="vBadge"></span>
+        <p class="v-label">Decoded message</p>
+        <p class="v-msg" id="vMsg"></p>
+        <p class="v-truth" id="vTruth" hidden></p>
+        <p class="v-paper muted small" id="vPaper"></p>
+        <div class="v-stats">
+          <div><b id="vZ"></b><span>match score (z)</span></div>
+          <div><b id="vP"></b><span>chance an innocent copy scores this high</span></div>
+          <div><b id="vWords"></b><span>moved words read</span></div>
+          <div><b id="vTime"></b><span>seconds to trace</span></div>
+        </div>
+        <p class="v-expl" id="vExpl"></p>
+        <h4>Every registered copy, ranked</h4>
+        <div class="rank" id="rank"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== HOW ============================== -->
+<section class="block" id="how">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="eyebrow">How it works</p>
+      <h2>A bit is where a word sits, not how dark it is</h2>
+      <p class="muted">Printing and phone cameras blur and smudge ink, but they keep geometry. So the mark is stored in word positions.</p>
+    </div>
+    <div class="how">
+      <article>
+        <div class="how-art"><div class="w3"><i></i><i class="mid r"></i><i></i></div></div>
+        <h3>1 · Select and shift</h3>
+        <p>The paper is rendered at 300 dpi. In each line, word triples are found, and the middle word moves 2&nbsp;px left or right. Only its ink moves: the paper beneath is rebuilt, so logos, tints and watermarks stay put.</p>
+      </article>
+      <article>
+        <div class="how-art"><div class="pat"><i class="r"></i><i class="l"></i><i class="r"></i><i class="r"></i><i class="l"></i><i class="l"></i><i class="r"></i><i class="l"></i><i class="r"></i><i class="l"></i><i class="r"></i><i class="r"></i></div></div>
+        <h3>2 · One secret pattern per copy</h3>
+        <p>A secret seed gives every copy an independent left/right pattern. Your message is stored in the private key next to that pattern, never printed as text.</p>
+      </article>
+      <article>
+        <div class="how-art"><div class="gauge"><i style="height:22%"></i><i style="height:30%"></i><i style="height:18%"></i><i class="hit" style="height:92%"></i><i style="height:26%"></i><i style="height:14%"></i></div></div>
+        <h3>3 · Trace with exact odds</h3>
+        <p>The photo is matched to its page and aligned, and each word's offset from its neighbours is measured. Every copy is scored with z = Σ s·b / √Σ s². A wrong copy has mean 0 and variance 1, so the false-accusation chance is computed, not guessed.</p>
+      </article>
+    </div>
+    <div class="verdicts">
+      <div><span class="badge MATCH">MATCH</span><p>One copy, with under a one-in-a-million chance of being wrong.</p></div>
+      <div><span class="badge MULTIPLE_MATCHES">MULTIPLE MATCHES</span><p>The leak combines pages from more than one copy.</p></div>
+      <div><span class="badge INCONCLUSIVE">INCONCLUSIVE</span><p>A suspect, but too few words. Get more of the page.</p></div>
+      <div><span class="badge NO_MATCH">NO MATCH</span><p>Not a marked copy, or unreadable. Nobody is accused.</p></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <span>StegaTrack · Word-Shift Steganography for Forensic Traitor Tracing in Physical Examination Paper Leaks</span>
+    <span>Dept. of ISE, VVCE Mysuru · runs locally, nothing leaves this computer</span>
+  </div>
+</footer>
+
+<!-- sessions drawer -->
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+    <div class="row-between"><h3 id="drawerTitle">Previous papers</h3><button class="x" type="button" id="drawerClose" aria-label="Close">×</button></div>
+    <p class="muted small">Stored on this computer under webapp/data. Each one holds a private key.</p>
+    <div id="sessionList" class="session-list"></div>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

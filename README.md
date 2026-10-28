@@ -23,6 +23,29 @@ python -m venv .venv
 .venv/Scripts/python -m stegatrack trace --exam exam_key leak1.jpg leak2.jpg
 ```
 
+### Demo website
+
+```bash
+.venv/Scripts/python -m pip install -r webapp/requirements.txt
+.venv/Scripts/python -m webapp.server        # then open http://127.0.0.1:5000
+```
+
+Upload a question paper, type one message per copy (e.g. a centre name) and
+download the marked PDFs. **Decode** takes an encoded PDF or photos of a
+printed copy, finds the paper and copy by itself, and shows the message. A
+camera simulator can also "photograph" a copy for a leak demo. Each message
+is kept in the private key against its copy's pattern; decoding finds the
+pattern and returns the message. Sessions (keys included) are stored in
+`webapp/data/`, which is git-ignored.
+
+**Hosting.** The `Dockerfile` runs the site with gunicorn on `$PORT`
+(default 7860), e.g. as a Hugging Face Space (Docker SDK) or on Render.
+Set `STEGATRACK_PASSWORD` to require a password, since anyone who can open
+the site can see every encoded paper. Hosted storage is usually wiped on
+restart; set `STEGATRACK_DATA` to a persistent disk if the host offers one.
+Decoding a 3-page PDF peaks at about 0.9 GB of RAM, so 512 MB free tiers
+(e.g. Render free) are too small; a free Hugging Face CPU Space is enough.
+
 `centers.csv` has one `code,name` per line (a header row is fine). You can
 also pass a number, e.g. `--centers 500`, to get codes C0001…C0500.
 

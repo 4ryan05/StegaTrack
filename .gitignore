@@ -4,3 +4,4 @@ test_output/
 print_test/tmp_*/
 visibility/
 *.pyc
+webapp/data/

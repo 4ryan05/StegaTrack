@@ -1,0 +1,9 @@
+.venv
+.git
+.claude
+test_output
+visibility
+print_test
+samples
+webapp/data
+**/__pycache__
