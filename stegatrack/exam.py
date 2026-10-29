@@ -4,18 +4,22 @@ An exam directory holds everything needed to trace a leak (keep it private):
   exam.json            centers, parameters, word slots per page
   pages/page_NNN.png   clean rendered pages
   features/page_NNN.npz  SIFT features used to recognise pages in photos
+  secret.sealed.json   the 256-bit exam key, encrypted with a passphrase
+                       (or secret.key, unencrypted, when no passphrase is set)
+  manifest.json        SHA-256 of every file above, optionally signed
 """
 
 import json
-import secrets
 from pathlib import Path
 
 import cv2
 import numpy as np
 import pymupdf
 
+from . import security
 from .common import imread, imwrite, pattern
 from .layout import find_slots, to_gray
+from .security import LockedError  # noqa: F401  (re-exported for callers)
 
 EXAM_VERSION = 2
 FEATURE_WORK = 2000   # long side (px) that page features are computed at
@@ -71,7 +75,14 @@ def page_features(gray):
 
 # ---------------------------------------------------------------- prepare
 
-def prepare(sources, centers, out_dir, dpi=300, shift=2, seed=None, log=print):
+def prepare(sources, centers, out_dir, dpi=300, shift=2, key=None, passphrase=None,
+            signer=None, log=print):
+    """Analyse the paper and write the exam directory.
+
+    Patterns come from HMAC-SHA256 under a fresh 256-bit key (or `key`, for
+    reproducible tests). With a passphrase the key is stored sealed; with a
+    signer the manifest is signed.
+    """
     out = Path(out_dir)
     (out / "pages").mkdir(parents=True, exist_ok=True)
     (out / "features").mkdir(exist_ok=True)
@@ -91,20 +102,59 @@ def prepare(sources, centers, out_dir, dpi=300, shift=2, seed=None, log=print):
         log(f"page {i + 1}: {len(slots)} word slots")
     if not pages:
         raise ValueError("no pages found")
+    key = key or security.new_key()
+    exam_id = security.new_exam_id()
     exam = {"version": EXAM_VERSION, "dpi": dpi, "shift": shift,
-            "seed": secrets.randbits(31) if seed is None else int(seed),
+            "pattern": {"scheme": security.PATTERN_SCHEME, "exam_id": exam_id,
+                        "key_id": security.key_id(key)},
             "centers": centers, "pages": pages}
     (out / "exam.json").write_text(json.dumps(exam), encoding="utf-8")
+    security.store_key(out, key, exam_id, passphrase)
+    security.write_manifest(out, signer)
+    exam["dir"], exam["key"] = out, key
     return exam
 
 
-def load_exam(exam_dir):
+def load_exam(exam_dir, passphrase=None, key=None):
+    """Read an exam directory. A sealed key is opened only if a passphrase
+    (or the already-unlocked key) is given; otherwise the exam loads locked,
+    which is enough to recognise pages but not to mark or score them."""
     exam_dir = Path(exam_dir)
     exam = json.loads((exam_dir / "exam.json").read_text(encoding="utf-8"))
     if exam.get("version") != EXAM_VERSION:
         raise ValueError("exam directory was made by an incompatible version")
     exam["dir"] = exam_dir
+    exam["key"] = None
+    spec = exam.get("pattern")
+    if spec:
+        if key is not None:
+            if security.key_id(key) != spec["key_id"]:
+                raise security.IntegrityError("this key does not belong to this exam")
+            exam["key"] = key
+        else:
+            try:
+                exam["key"] = security.read_key(exam_dir, spec["exam_id"], passphrase)
+            except LockedError:
+                pass
+            else:
+                if security.key_id(exam["key"]) != spec["key_id"]:
+                    raise security.IntegrityError("the stored key does not belong to this exam")
     return exam
+
+
+def is_locked(exam):
+    return bool(exam.get("pattern")) and exam.get("key") is None
+
+
+def exam_pattern(exam, page, center_index, n):
+    """The +-1 pattern of one center on one page."""
+    spec = exam.get("pattern")
+    if not spec:  # exams made before keyed patterns
+        return pattern(exam["seed"], page, center_index, n)
+    if exam.get("key") is None:
+        raise LockedError("this exam key is sealed: give its passphrase")
+    return security.hmac_pattern(exam["key"], spec["exam_id"], page,
+                                 exam["centers"][center_index]["code"], n)
 
 
 # ------------------------------------------------------------------ embed
@@ -152,7 +202,7 @@ def mark_page(img, slots, signs, shift):
 def marked_pages(exam, center_index):
     for p, page in enumerate(exam["pages"]):
         img = imread(exam["dir"] / page["image"])
-        signs = pattern(exam["seed"], p, center_index, len(page["slots"]))
+        signs = exam_pattern(exam, p, center_index, len(page["slots"]))
         yield mark_page(img, page["slots"], signs, exam["shift"]), page["size_pt"]
 
 
@@ -168,13 +218,15 @@ def write_pdf(pages, path):
     doc.close()
 
 
-def _embed_one(exam_dir, index, path):
-    write_pdf(marked_pages(load_exam(exam_dir), index), path)
+def _embed_one(exam_dir, key, index, path):
+    write_pdf(marked_pages(load_exam(exam_dir, key=key), index), path)
     return path
 
 
-def embed(exam_dir, out_dir, codes=None, workers=1, log=print):
-    exam = load_exam(exam_dir)
+def embed(exam_dir, out_dir, codes=None, workers=1, passphrase=None, log=print):
+    exam = load_exam(exam_dir, passphrase)
+    if is_locked(exam):
+        raise LockedError("this exam key is sealed: give its passphrase")
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     index = {c["code"]: i for i, c in enumerate(exam["centers"])}
@@ -182,7 +234,7 @@ def embed(exam_dir, out_dir, codes=None, workers=1, log=print):
     missing = [c for c in wanted if c not in index]
     if missing:
         raise ValueError(f"unknown center codes: {', '.join(missing)}")
-    jobs = [(exam_dir, index[c], out / f"{_safe(c)}.pdf") for c in wanted]
+    jobs = [(exam_dir, exam["key"], index[c], out / f"{_safe(c)}.pdf") for c in wanted]
     if workers <= 1:
         for job in jobs:
             log(f"wrote {_embed_one(*job)}")

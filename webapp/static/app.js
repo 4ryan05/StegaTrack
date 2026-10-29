@@ -9,15 +9,31 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch { /* private mode */ } },
 };
 
-async function api(url, opts = {}) {
-  const res = await fetch(url, opts);
+/* Every request carries X-Requested-With, which the server requires for
+   anything that changes state (a cross-site form cannot set it). A 401 shows
+   the sign-in screen; a 423 means the paper's key is locked: ask for its
+   passphrase, then retry (or resume a decode the server kept waiting). */
+async function api(url, opts = {}, retried = false) {
+  const res = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), "X-Requested-With": "StegaTrack" } });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (res.status === 401 && data.signin) { showGate(); throw new Error(data.error); }
+  if (res.status === 423 && data.locked && !retried) {
+    await unlockDialog(data.locked);
+    if (data.retry) return api(`/api/decode/${data.retry}/resume`, { method: "POST" }, true);
+    return api(url, opts, true);
+  }
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.data = data;
+    throw err;
+  }
   return data;
 }
 
 let session = null;   // current session summary
 let paperFile = null;
+let me = null;        // signed-in user {name, role}
+let authState = null;
 
 /* ======================= messages editor ======================= */
 
@@ -120,13 +136,22 @@ $("#encodeForm").addEventListener("submit", async (e) => {
   if (!paperFile) { err.textContent = "Choose the question paper PDF first."; return; }
   if (!msgs.length) { err.textContent = "Type at least one message to encode."; return; }
   if (new Set(msgs).size !== msgs.length) { err.textContent = "Each message must be different."; return; }
+  const p1 = $("#pass1").value, p2 = $("#pass2").value;
+  const optional = authState && authState.demo && !p1 && !p2;
+  if (!optional) {
+    if (p1.length < minPass()) { err.textContent = `The exam key passphrase needs at least ${minPass()} characters.`; return; }
+    if (p1 !== p2) { err.textContent = "The two passphrases do not match."; return; }
+  }
   const fd = new FormData();
   fd.append("paper", paperFile);
   fd.append("copies", JSON.stringify(msgs));
   fd.append("strength", $("input[name=strength]:checked").value);
+  fd.append("passphrase", p1);
   $("#encodeBtn").disabled = true;
   try {
     const s = await api("/api/sessions", { method: "POST", body: fd });
+    $("#pass1").value = $("#pass2").value = "";
+    passMeter();
     store.set("stegatrack.session", s.id);
     await follow(s);
   } catch (ex) {
@@ -166,6 +191,24 @@ $("#newBtn").addEventListener("click", () => {
   $("#encodeForm").scrollIntoView({ block: "start" });
 });
 
+/* passphrase strength: rough guessing-cost estimate from length and variety */
+const minPass = () => (authState && authState.min_passphrase) || 12;
+function passMeter() {
+  const p = $("#pass1").value;
+  const pool = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].reduce((n, r, i) => n + (r.test(p) ? [26, 26, 10, 32][i] : 0), 0);
+  const bits = p.length * Math.log2(Math.max(pool, 1));
+  const lvl = !p ? 0 : p.length < minPass() ? 1 : bits < 60 ? 2 : bits < 80 ? 3 : 4;
+  const m = $("#passMeter");
+  m.style.width = `${lvl * 25}%`;
+  m.className = ["", "weak", "weak", "fair", "strong"][lvl];
+  const same = $("#pass2").value && $("#pass2").value !== p ? " The two do not match yet." : "";
+  $("#passHint").textContent = (!p
+    ? (authState && authState.demo ? "Optional in demo mode. A few unrelated words make a strong passphrase." : "A few unrelated words make a strong passphrase.")
+    : ["", `Too short: at least ${minPass()} characters.`, "Weak: add more words.", "Fair.", "Strong."][lvl]) + same;
+}
+$("#pass1").addEventListener("input", passMeter);
+$("#pass2").addEventListener("input", passMeter);
+
 /* ======================= results ======================= */
 
 function openSession(s) {
@@ -176,6 +219,16 @@ function openSession(s) {
   $("#rTitle").textContent = s.title;
   $("#rSub").textContent = `${s.copies.length} ${s.copies.length === 1 ? "copy" : "copies"} · ${s.pages.length} ${s.pages.length === 1 ? "page" : "pages"} · ${slots} movable words per copy`;
   $("#zipBtn").href = `/api/sessions/${s.id}/copies.zip`;
+  const sec = s.security || {};
+  $("#keyBtn").hidden = !sec.scheme;
+  $("#keyBtn").href = `/api/sessions/${s.id}/key-backup.zip`;
+  $("#rSec").hidden = !sec.scheme;
+  if (sec.scheme) {
+    const seal = sec.seal === "failed"
+      ? `<span class="bad">✕ Exam key files were modified</span>`
+      : `<span class="ok">✓ Seal verified</span>`;
+    $("#rSec").innerHTML = `<span class="lock">🔒</span> Secured with HMAC-SHA256 · Key ID <b>${esc(sec.key_id)}</b> · ${sec.locked ? "locked" : "unlocked"} · ${seal}`;
+  }
   $("#pageChips").innerHTML = s.pages.map((p) =>
     `<span class="chip${p.slots < 40 ? " low" : ""}" title="${p.slots < 40 ? "Few movable words: combine with another page when tracing" : ""}">Page ${p.n} · <b>${p.slots}</b> words</span>`).join("");
 
@@ -185,8 +238,8 @@ function openSession(s) {
       <p class="msgtxt">${esc(c.message)}</p>
       <div class="acts">
         <a class="btn primary small" href="/api/sessions/${s.id}/copies/${c.code}.pdf">Download PDF</a>
-        <button class="btn ghost small" type="button" data-decode="${c.code}">Decode</button>
         <button class="btn ghost small" type="button" data-view="${c.code}">Inspect</button>
+        ${can("investigator", "admin") ? `<button class="btn ghost small" type="button" data-decode="${c.code}">Decode</button>` : ""}
       </div>
     </div>`).join("");
   $$("[data-view]").forEach((b) => b.addEventListener("click", () => {
@@ -227,6 +280,13 @@ function loadViewer() {
   const c = session.copies.find((x) => x.code === code);
   $("#vTitle").textContent = `${code} · ${c ? c.message : ""}`;
   $$(".copy").forEach((el) => el.classList.toggle("sel", el.dataset.code === code));
+  const locked = !!(session.security && session.security.locked);
+  $("#lockedStage").hidden = !locked;
+  if (locked) {
+    $("#cmp").hidden = $("#reveal").hidden = true;
+    $("#vHint").textContent = "Unlock the exam key to compare the original with a marked copy.";
+    return;
+  }
   $("#imgOrig").src = previewUrl("original");
   $("#imgMarked").src = previewUrl("marked");
   $("#imgReveal").src = previewUrl("reveal");
@@ -302,15 +362,23 @@ stage.addEventListener("pointermove", (e) => {
 
 /* ======================= tracing ======================= */
 
+$("#stageUnlock").addEventListener("click", async () => {
+  try {
+    const s = await unlockDialog({ id: session.id, title: session.title });
+    if (s) openSession(s);
+  } catch { /* cancelled */ }
+});
+
 $$("[data-ttab]").forEach((b) => b.addEventListener("click", () => {
   $$("[data-ttab]").forEach((x) => x.classList.toggle("on", x === b));
-  $("#ttab-sim").hidden = b.dataset.ttab !== "sim";
-  $("#ttab-upload").hidden = b.dataset.ttab !== "upload";
+  ["sim", "upload", "verify"].forEach((t) => { $(`#ttab-${t}`).hidden = b.dataset.ttab !== t; });
   $("#traceErr").textContent = "";
+  $("#sealBlocked").hidden = true;
 }));
 
 async function runTrace(req, caption) {
   $("#traceErr").textContent = "";
+  $("#sealBlocked").hidden = true;
   $("#verdict").hidden = true;
   $("#traceBusy").hidden = false;
   $("#simBtn").disabled = $("#upBtn").disabled = true;
@@ -318,7 +386,15 @@ async function runTrace(req, caption) {
     const r = await req();
     showVerdict(r, caption);
   } catch (ex) {
-    $("#traceErr").textContent = ex.message;
+    if (ex.data && ex.data.seal === "failed") {
+      const box = $("#sealBlocked");
+      box.innerHTML = `<b>✕ Exam key files were modified. Tracing blocked.</b>
+        <p>${esc(ex.data.paper ? ex.data.paper.title : "")}: the signed manifest no longer matches the files, so no verdict is given.</p>
+        <ul>${(ex.data.problems || []).map((p) => `<li>${esc(p)}</li>`).join("")}</ul>`;
+      box.hidden = false;
+    } else if (ex.message !== "cancelled") {
+      $("#traceErr").textContent = ex.message;
+    }
   } finally {
     $("#traceBusy").hidden = true;
     $("#simBtn").disabled = false;
@@ -444,6 +520,25 @@ function showVerdict(r, caption) {
     `<p class="rank-note">Bars show each copy's z score; the dark line is the MATCH threshold (z ${r.z_match}).${r.copies_registered > r.ranking.length ? ` Top ${r.ranking.length} of ${r.copies_registered} shown.` : ""}</p>`;
   requestAnimationFrame(() => $$("#rank .trk i").forEach((i) => { i.style.width = i.dataset.w; }));
 
+  const tm = r.tamper || {};
+  $("#vTamper").hidden = !tm.suspected;
+  $("#vTamper").innerHTML = tm.suspected
+    ? `<b>⚠ Page appears deliberately altered</b><span>${esc((tm.reasons || []).join("; "))}. The verdict uses only the evidence that remains; treat this leak as tampered with.</span>`
+    : "";
+
+  const rep = r.report;
+  $("#vSign").hidden = !rep;
+  if (rep) {
+    const when = new Date(rep.issued_at).toLocaleString();
+    $("#vSigned").innerHTML = `<span class="tick">✓</span> Signed by <b>${esc(rep.signer)}</b> · key ${esc(rep.key_id)} · ${esc(when)}`;
+    $("#repPdf").href = `/api/reports/${rep.id}.pdf`;
+    $("#repJson").href = `/api/reports/${rep.id}.json`;
+    $("#vSeal").hidden = r.seal !== "ok";
+    $("#vSeal").textContent = "✓ Exam key seal verified: no file of this paper's key was changed.";
+    $("#vEvidence").innerHTML = rep.evidence.map((e) =>
+      `<div><span class="fn" title="${esc(e.name)}">${esc(e.name)}</span><code title="SHA-256 ${esc(e.sha256)}">${esc(e.sha256.slice(0, 16))}…${esc(e.sha256.slice(-8))}</code></div>`).join("");
+  }
+
   const ph = r.photos.find((p) => p.page != null) || r.photos[0];
   $("#vPhoto").src = ph ? ph.url : "";
   $("#vPhotoCap").textContent = r.photos.length > 1
@@ -461,12 +556,16 @@ async function openDrawer() {
   list.innerHTML = `<p class="muted small">Loading…</p>`;
   const items = await api("/api/sessions").catch(() => []);
   if (!items.length) { list.innerHTML = `<p class="muted">No papers encoded yet.</p>`; return; }
-  list.innerHTML = items.map((s) => `
+  list.innerHTML = items.map((s) => {
+    const sec = s.security || {};
+    const lock = sec.scheme ? `<span class="keyid" title="Exam key ${esc(sec.key_id)}">${sec.locked ? "🔒" : "🔓"} ${esc(sec.key_id)}</span>` : "";
+    return `
     <div class="sess">
-      <div class="grow"><b>${esc(s.title)}</b><span>${s.copies.length} copies · ${s.state === "ready" ? `${s.pages.length} pages` : s.state} · ${new Date(s.created * 1000).toLocaleString()}</span></div>
+      <div class="grow"><b>${esc(s.title)}</b><span>${s.copies.length} copies · ${s.state === "ready" ? `${s.pages.length} pages` : s.state} · ${new Date(s.created * 1000).toLocaleString()}</span>${lock}</div>
       ${s.state === "ready" ? `<button class="btn ghost small" data-open="${s.id}">Open</button>` : ""}
-      <button class="del" data-del="${s.id}" title="Delete this paper and its private key">Delete</button>
-    </div>`).join("");
+      ${can("issuer", "admin") ? `<button class="del" data-del="${s.id}" title="Delete this paper and its private key">Delete</button>` : ""}
+    </div>`;
+  }).join("");
   $$("[data-open]", list).forEach((b) => b.addEventListener("click", async () => {
     openSession(await api(`/api/sessions/${b.dataset.open}`));
     $("#drawer").hidden = true;
@@ -488,7 +587,7 @@ $("#drawer").addEventListener("click", (e) => { if (e.target.id === "drawer") $(
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#drawer").hidden = true; });
 
 /* resume the last paper */
-(async () => {
+async function resumeLast() {
   const id = store.get("stegatrack.session");
   if (!id) return;
   try {
@@ -496,4 +595,289 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#drawer
     if (s.state === "ready") openSession(s);
     else if (s.state === "working") follow(s);
   } catch { store.del("stegatrack.session"); }
-})();
+}
+
+/* ======================= dialogs ======================= */
+
+let closeModal = () => {};
+function openModal(title, html, onClose) {
+  $("#modalTitle").textContent = title;
+  $("#modalBody").innerHTML = html;
+  $("#modal").hidden = false;
+  closeModal = (why) => { $("#modal").hidden = true; closeModal = () => {}; if (onClose) onClose(why); };
+  const first = $("#modalBody input, #modalBody select, #modalBody button");
+  if (first) first.focus();
+}
+$("#modalClose").addEventListener("click", () => closeModal("cancel"));
+$("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal("cancel"); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#modal").hidden) closeModal("cancel"); });
+
+/* asks for a paper's passphrase; resolves with the unlocked session summary */
+function unlockDialog(paper) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    openModal("Unlock exam key", `
+      <form id="unlockForm" class="stack">
+        <p class="muted">“${esc(paper.title)}” has a sealed exam key. Enter the passphrase chosen when it was encoded. It stays unlocked for 30 minutes in this sign-in only.</p>
+        <label class="fld"><span>Passphrase</span><input type="password" id="unlockPass" autocomplete="off" required></label>
+        <p class="err" id="unlockErr" role="alert"></p>
+        <div class="row-end"><button class="btn ghost" type="button" data-cancel>Cancel</button><button class="btn primary" type="submit">Unlock</button></div>
+      </form>`, () => { if (!done) reject(new Error("cancelled")); });
+    $("[data-cancel]", $("#modalBody")).addEventListener("click", () => closeModal("cancel"));
+    $("#unlockForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = $("#unlockForm button[type=submit]");
+      btn.disabled = true;
+      try {
+        const s = await api(`/api/sessions/${paper.id}/unlock`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ passphrase: $("#unlockPass").value }),
+        }, true);
+        done = true;
+        closeModal("ok");
+        if (session && session.id === s.id) { session = s; }
+        resolve(s);
+      } catch (ex) {
+        $("#unlockErr").textContent = ex.message;
+        btn.disabled = false;
+      }
+    });
+  });
+}
+
+/* ======================= verify a report (public) ======================= */
+
+function mountVerify(slot) {
+  slot.innerHTML = `
+    <p class="muted">Anyone can check a StegaTrack evidence report: no sign-in and no secret is needed. Drop the signed report (PDF or JSON) here.</p>
+    <label class="drop slim vdrop">
+      <input type="file" accept="application/pdf,.pdf,application/json,.json" hidden>
+      <span class="drop-title">Drop a report here, or click to choose</span>
+      <span class="drop-sub">The signature covers every number in the report</span>
+    </label>
+    <div class="vres" hidden></div>`;
+  const zone = $(".vdrop", slot), input = $("input", slot), out = $(".vres", slot);
+  dropZone(zone, input, async (files) => {
+    if (!files.length) return;
+    const fd = new FormData();
+    fd.append("file", files[0]);
+    $(".drop-title", zone).textContent = files[0].name;
+    out.hidden = false;
+    out.className = "vres";
+    out.textContent = "Checking the signature…";
+    try {
+      const r = await api("/api/verify", { method: "POST", body: fd });
+      const rep = r.report || {};
+      out.className = `vres ${r.valid ? "good" : "bad"}`;
+      out.innerHTML = `<b>${r.valid ? "✓ Genuine and unaltered" : "✕ Not valid"}</b><p>${esc(r.reason)}</p>` + (rep.id ? `
+        <dl>
+          <dt>Report</dt><dd>${esc(rep.id)} · ${esc(rep.issued_at || "")}</dd>
+          <dt>Paper</dt><dd>${esc(rep.paper || "")}</dd>
+          <dt>Verdict</dt><dd>${esc(rep.verdict || "")}${(rep.decoded || []).length ? ` · ${rep.decoded.map((d) => `${esc(d.message)} (z ${d.z})`).join(", ")}` : ""}</dd>
+          <dt>Evidence</dt><dd>${(rep.evidence || []).map((e) => `${esc(e.name)} <code>${esc(e.sha256.slice(0, 16))}…</code>`).join("<br>")}</dd>
+          ${rep.tamper && rep.tamper.suspected ? `<dt>Warning</dt><dd>Page appeared deliberately altered</dd>` : ""}
+        </dl>${r.valid ? "" : "<p class=\"small\">Only the details above come from the report itself; do not rely on them unless it is genuine.</p>"}` : "");
+    } catch (ex) {
+      out.className = "vres bad";
+      out.textContent = ex.message;
+    }
+  });
+}
+$$(".verify-slot").forEach(mountVerify);
+
+/* ======================= sign-in and roles ======================= */
+
+const can = (...roles) => !!me && roles.includes(me.role);
+
+function applyRoles() {
+  $$("[data-roles]").forEach((el) => { el.hidden = !me || !el.dataset.roles.split(" ").includes(me.role); });
+}
+
+function showGate() {
+  me = null;
+  $("#gate").hidden = false;
+  const setup = authState && authState.setup;
+  $("#setupForm").hidden = !setup;
+  $("#loginForm").hidden = !!setup;
+  $("#gateVerify").hidden = true;
+  $("#gateSwap").textContent = "Verify a report without signing in";
+  $("#liCodeRow").hidden = true;
+  (setup ? $("#suUser") : $("#liUser")).focus();
+}
+
+$("#gateSwap").addEventListener("click", () => {
+  const toVerify = $("#gateVerify").hidden;
+  $("#gateVerify").hidden = !toVerify;
+  $("#loginForm").hidden = toVerify || !!(authState && authState.setup);
+  $("#setupForm").hidden = toVerify || !(authState && authState.setup);
+  $("#gateSwap").textContent = toVerify ? "Back to sign-in" : "Verify a report without signing in";
+});
+
+$("#loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("#liErr").textContent = "";
+  const body = { username: $("#liUser").value.trim(), password: $("#liPass").value, code: $("#liCode").value };
+  try {
+    const r = await api("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (r.need_code) { $("#liCodeRow").hidden = false; $("#liCode").focus(); return; }
+    $("#liPass").value = $("#liCode").value = "";
+    await boot();
+  } catch (ex) { $("#liErr").textContent = ex.message; }
+});
+
+$("#setupForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("#suErr").textContent = "";
+  if ($("#suPass").value !== $("#suPass2").value) { $("#suErr").textContent = "The two passwords do not match."; return; }
+  try {
+    await api("/api/auth/setup", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: $("#suUser").value.trim(), password: $("#suPass").value }) });
+    $("#suPass").value = $("#suPass2").value = "";
+    await boot();
+  } catch (ex) { $("#suErr").textContent = ex.message; }
+});
+
+/* user menu */
+$("#whoBtn").addEventListener("click", () => {
+  const open = $("#whoMenu").hidden;
+  $("#whoMenu").hidden = !open;
+  $("#whoBtn").setAttribute("aria-expanded", String(open));
+});
+document.addEventListener("click", (e) => { if (!e.target.closest("#who")) $("#whoMenu").hidden = true; });
+$$("#whoMenu [data-act]").forEach((b) => b.addEventListener("click", () => {
+  $("#whoMenu").hidden = true;
+  ({ totp: totpDialog, password: passwordDialog, users: usersDialog, activity: activityDialog, logout })[b.dataset.act]();
+}));
+
+async function logout() {
+  await api("/api/auth/logout", { method: "POST" }).catch(() => {});
+  session = null;
+  store.del("stegatrack.session");
+  location.reload();
+}
+
+const post = (url, body) => api(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+async function totpDialog() {
+  if (authState.demo) { openModal("Two-factor sign-in", `<p class="muted">Not available in demo mode.</p>`); return; }
+  if (authState.user.totp) {
+    openModal("Two-factor sign-in", `<p class="ok-line">✓ Two-factor sign-in is on for your account.</p><p class="muted small">To move it to a new phone, ask an admin to reset it, then set it up again.</p>`);
+    return;
+  }
+  const t = await post("/api/account/totp/begin", {});
+  openModal("Set up two-factor sign-in", `
+    <form id="totpForm" class="stack">
+      <p class="muted">Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator, Aegis…), then type the 6-digit code it shows.</p>
+      <div class="qr"><img src="${t.qr}" alt="QR code for the authenticator app"><div><span class="muted small">Or enter this key by hand</span><code class="secret">${esc(t.secret.replace(/(.{4})/g, "$1 ").trim())}</code></div></div>
+      <label class="fld"><span>Code from the app</span><input id="totpCode" inputmode="numeric" maxlength="7" autocomplete="one-time-code" required></label>
+      <p class="err" id="totpErr" role="alert"></p>
+      <div class="row-end"><button class="btn primary" type="submit">Turn on</button></div>
+    </form>`);
+  $("#totpForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await post("/api/account/totp/confirm", { code: $("#totpCode").value });
+      authState.user.totp = true;
+      openModal("Two-factor sign-in", `<p class="ok-line">✓ Two-factor sign-in is on. From now on you will be asked for a code when you sign in.</p>`);
+    } catch (ex) { $("#totpErr").textContent = ex.message; }
+  });
+}
+
+function passwordDialog() {
+  if (authState.demo) { openModal("Change password", `<p class="muted">Not available in demo mode.</p>`); return; }
+  openModal("Change password", `
+    <form id="pwForm" class="stack">
+      <label class="fld"><span>Current password</span><input type="password" id="pwOld" autocomplete="current-password" required></label>
+      <label class="fld"><span>New password (at least 10 characters)</span><input type="password" id="pwNew" autocomplete="new-password" required></label>
+      <label class="fld"><span>Repeat new password</span><input type="password" id="pwNew2" autocomplete="new-password" required></label>
+      <p class="err" id="pwErr" role="alert"></p>
+      <div class="row-end"><button class="btn primary" type="submit">Change</button></div>
+    </form>`);
+  $("#pwForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if ($("#pwNew").value !== $("#pwNew2").value) { $("#pwErr").textContent = "The two new passwords do not match."; return; }
+    try {
+      await post("/api/account/password", { old: $("#pwOld").value, new: $("#pwNew").value });
+      openModal("Change password", `<p class="ok-line">✓ Password changed.</p>`);
+    } catch (ex) { $("#pwErr").textContent = ex.message; }
+  });
+}
+
+async function usersDialog() {
+  const { users, roles } = await api("/api/users");
+  const roleOpts = (sel) => roles.map((r) => `<option value="${r.id}"${r.id === sel ? " selected" : ""}>${r.label}</option>`).join("");
+  openModal("Users and roles", `
+    <p class="muted small">Issuers create marked papers. Investigators trace leaks. Admins can do both, manage users and read the activity log.</p>
+    <table class="tbl">
+      <thead><tr><th>User</th><th>Role</th><th>Two-factor</th><th></th></tr></thead>
+      <tbody>${users.map((u) => `
+        <tr data-u="${esc(u.name)}">
+          <td><b>${esc(u.name)}</b>${u.name === me.name ? ' <span class="muted small">(you)</span>' : ""}</td>
+          <td><select data-role>${roleOpts(u.role)}</select></td>
+          <td>${u.totp ? `On <button class="link small" type="button" data-reset>reset</button>` : '<span class="muted">Off</span>'}</td>
+          <td>${u.name === me.name ? "" : '<button class="del" type="button" data-remove>Remove</button>'}</td>
+        </tr>`).join("")}</tbody>
+    </table>
+    <form id="addUser" class="add-user">
+      <h4>Add a user</h4>
+      <div class="add-grid">
+        <input id="nuName" placeholder="User name" autocomplete="off" required>
+        <input id="nuPass" type="password" placeholder="Temporary password (10+)" autocomplete="new-password" required>
+        <select id="nuRole">${roleOpts("investigator")}</select>
+        <button class="btn primary small" type="submit">Add</button>
+      </div>
+      <p class="err" id="nuErr" role="alert"></p>
+    </form>`);
+  const body = $("#modalBody");
+  $$("tr[data-u]", body).forEach((tr) => {
+    const name = tr.dataset.u;
+    $("[data-role]", tr).addEventListener("change", async (e) => {
+      try { await post(`/api/users/${encodeURIComponent(name)}`, { role: e.target.value }); } catch (ex) { alert(ex.message); usersDialog(); }
+    });
+    const reset = $("[data-reset]", tr);
+    if (reset) reset.addEventListener("click", async () => {
+      if (!confirm(`Reset two-factor sign-in for ${name}? They will set it up again.`)) return;
+      await post(`/api/users/${encodeURIComponent(name)}`, { reset_totp: true }); usersDialog();
+    });
+    const rm = $("[data-remove]", tr);
+    if (rm) rm.addEventListener("click", async () => {
+      if (!confirm(`Remove ${name}? They are signed out at once.`)) return;
+      await api(`/api/users/${encodeURIComponent(name)}`, { method: "DELETE" }); usersDialog();
+    });
+  });
+  $("#addUser").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await post("/api/users", { username: $("#nuName").value.trim(), password: $("#nuPass").value, role: $("#nuRole").value });
+      usersDialog();
+    } catch (ex) { $("#nuErr").textContent = ex.message; }
+  });
+}
+
+async function activityDialog() {
+  const { entries, intact } = await api("/api/activity");
+  openModal("Activity log", `
+    <p class="${intact ? "ok-line" : "bad-line"}">${intact ? "✓ Log chain intact: no entry has been edited or removed." : "✕ The log chain is broken: an entry was edited or removed."}</p>
+    <div class="tbl-wrap"><table class="tbl log">
+      <thead><tr><th>When</th><th>User</th><th>Action</th><th>Details</th></tr></thead>
+      <tbody>${entries.map((e) => `<tr><td>${esc(new Date(e.t * 1000).toLocaleString())}</td><td>${esc(e.user)}</td><td>${esc(e.action)}</td><td>${esc(e.detail)}</td></tr>`).join("") || '<tr><td colspan="4" class="muted">Nothing yet.</td></tr>'}</tbody>
+    </table></div>`);
+}
+
+async function boot() {
+  authState = await api("/api/auth/state");
+  $("#demoBar").hidden = !authState.demo;
+  passMeter();
+  if (!authState.user) { showGate(); applyRoles(); return; }
+  me = authState.user;
+  $("#gate").hidden = true;
+  $("#who").hidden = false;
+  $("#whoAvatar").textContent = me.name.slice(0, 1).toUpperCase();
+  $("#whoName").textContent = me.name;
+  $("#whoRole").textContent = authState.demo ? "Demo · Admin" : me.role_label;
+  $$("#whoMenu [data-act=totp], #whoMenu [data-act=password]").forEach((b) => { b.hidden = authState.demo; });
+  applyRoles();
+  await resumeLast();
+}
+
+boot();

@@ -4,8 +4,24 @@
     {
       "name": "stegatrack-web",
       "runtimeExecutable": ".venv/Scripts/python.exe",
-      "runtimeArgs": ["-m", "webapp.server"],
+      "runtimeArgs": [
+        "-m",
+        "webapp.server"
+      ],
       "port": 5000
+    },
+    {
+      "name": "stegatrack-demo",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "webapp.server"
+      ],
+      "env": {
+        "STEGATRACK_DEMO": "1",
+        "PORT": "5001"
+      },
+      "port": 5001
     }
   ]
 }
