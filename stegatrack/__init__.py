@@ -6,4 +6,4 @@ Pipeline
   trace    exam directory + leaked photo(s) -> center, with a false-alarm figure
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

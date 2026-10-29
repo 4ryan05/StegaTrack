@@ -19,13 +19,26 @@
       <span>StegaTrack</span>
     </a>
     <nav class="links">
-      <a href="#encode">Encode</a>
-      <a href="#trace">Decode</a>
+      <a href="#encode" data-roles="issuer admin">Encode</a>
+      <a href="#trace" data-roles="investigator admin">Decode</a>
       <a href="#how">How it works</a>
     </nav>
     <button class="btn ghost small" id="sessionsBtn" type="button">Previous papers</button>
+    <div class="who" id="who" hidden>
+      <button class="who-btn" id="whoBtn" type="button" aria-haspopup="menu" aria-expanded="false">
+        <span class="avatar" id="whoAvatar"></span><span class="who-txt"><b id="whoName"></b><small id="whoRole"></small></span>
+      </button>
+      <div class="menu" id="whoMenu" role="menu" hidden>
+        <button type="button" role="menuitem" data-act="totp">Two-factor sign-in</button>
+        <button type="button" role="menuitem" data-act="password">Change password</button>
+        <button type="button" role="menuitem" data-act="users" data-roles="admin">Users and roles</button>
+        <button type="button" role="menuitem" data-act="activity" data-roles="admin">Activity log</button>
+        <button type="button" role="menuitem" data-act="logout" class="danger">Sign out</button>
+      </div>
+    </div>
   </div>
 </header>
+<div class="demo-bar" id="demoBar" hidden>DEMO MODE · sign-in and passphrases are skipped. Never use demo mode for a real exam.</div>
 
 <section class="hero" id="top">
   <div class="wrap hero-in">
@@ -53,7 +66,7 @@
 
 <main>
 <!-- ============================== ENCODE ============================== -->
-<section class="block" id="encode">
+<section class="block" id="encode" data-roles="issuer admin">
   <div class="wrap">
     <div class="sec-head">
       <p class="eyebrow">Step 1</p>
@@ -77,6 +90,15 @@
           <label><input type="radio" name="strength" value="strong"><span><b>Strong</b> 3&nbsp;px · 0.25&nbsp;mm</span></label>
         </div>
         <p class="hint">Subtle is the tested default. Strong reads better from poor photos but is easier to spot side by side.</p>
+
+        <h3 class="mt"><span class="num">4</span>Protect the exam key</h3>
+        <div class="pass-grid">
+          <label class="fld"><span>Passphrase</span><input type="password" id="pass1" autocomplete="new-password" placeholder="At least 12 characters"></label>
+          <label class="fld"><span>Repeat it</span><input type="password" id="pass2" autocomplete="new-password"></label>
+        </div>
+        <div class="meter" aria-hidden="true"><i id="passMeter"></i></div>
+        <p class="hint" id="passHint">A few unrelated words make a strong passphrase.</p>
+        <p class="warn">If this passphrase is lost, leaks of this paper can never be traced. Nobody can recover it.</p>
       </div>
 
       <div class="col">
@@ -119,9 +141,11 @@
           <p class="eyebrow">Encoded</p>
           <h3 class="title" id="rTitle"></h3>
           <p class="muted" id="rSub"></p>
+          <p class="sec-line" id="rSec" hidden></p>
         </div>
         <div class="result-actions">
           <a class="btn outline" id="zipBtn" href="#">Download all (ZIP)</a>
+          <a class="btn ghost" id="keyBtn" href="#" hidden>Download sealed key backup</a>
           <button class="btn ghost" id="newBtn" type="button">Encode another paper</button>
         </div>
       </div>
@@ -155,6 +179,10 @@
             <div class="legend"><span><i class="dot right"></i>moved right</span><span><i class="dot left"></i>moved left</span></div>
           </div>
           <div class="lens" id="lens" hidden></div>
+          <div class="locked-stage" id="lockedStage" hidden>
+            <p>This paper's exam key is locked, so its marks cannot be shown.</p>
+            <button class="btn primary small" type="button" id="stageUnlock">Unlock with passphrase</button>
+          </div>
         </div>
         <p class="muted small center" id="vHint">Drag the divider to compare. Hold the pointer over the page for a 1:1 magnifier.</p>
       </div>
@@ -163,7 +191,7 @@
 </section>
 
 <!-- ============================== TRACE ============================== -->
-<section class="block alt" id="trace">
+<section class="block alt" id="trace" data-roles="investigator admin">
   <div class="wrap">
     <div class="sec-head">
       <p class="eyebrow">Step 2</p>
@@ -175,6 +203,7 @@
       <div class="tabs big" role="tablist">
         <button type="button" data-ttab="upload" class="on">Decode a file</button>
         <button type="button" data-ttab="sim">Simulate a phone photo</button>
+        <button type="button" data-ttab="verify">Verify a report</button>
       </div>
 
       <div class="ttab" id="ttab-upload">
@@ -213,7 +242,12 @@
         <button class="btn primary" id="simBtn" type="button">Photograph it and decode</button>
         </div>
       </div>
+
+      <div class="ttab" id="ttab-verify" hidden>
+        <div class="verify-slot"></div>
+      </div>
       <p class="err" id="traceErr" role="alert"></p>
+      <div class="blocked" id="sealBlocked" hidden></div>
     </div>
 
     <div class="card busy" id="traceBusy" hidden><div class="spinner"></div><p>Finding the paper and page, aligning it and measuring every word…</p></div>
@@ -221,6 +255,7 @@
     <div class="card verdict" id="verdict" hidden>
       <div class="v-photo"><img id="vPhoto" alt="The traced photo"><p class="muted small" id="vPhotoCap"></p></div>
       <div class="v-body">
+        <div class="tamper" id="vTamper" hidden></div>
         <span class="badge" id="vBadge"></span>
         <p class="v-label">Decoded message</p>
         <p class="v-msg" id="vMsg"></p>
@@ -235,6 +270,18 @@
         <p class="v-expl" id="vExpl"></p>
         <h4>Every registered copy, ranked</h4>
         <div class="rank" id="rank"></div>
+        <div class="v-sign" id="vSign" hidden>
+          <div class="row-between wrap-row">
+            <p class="signed" id="vSigned"></p>
+            <div class="sign-acts">
+              <a class="btn primary small" id="repPdf" href="#">Download signed report</a>
+              <a class="btn ghost small" id="repJson" href="#">JSON</a>
+            </div>
+          </div>
+          <p class="seal-ok" id="vSeal" hidden></p>
+          <h4>Evidence fingerprints</h4>
+          <div class="fp" id="vEvidence"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -257,7 +304,7 @@
       <article>
         <div class="how-art"><div class="pat"><i class="r"></i><i class="l"></i><i class="r"></i><i class="r"></i><i class="l"></i><i class="l"></i><i class="r"></i><i class="l"></i><i class="r"></i><i class="l"></i><i class="r"></i><i class="r"></i></div></div>
         <h3>2 · One secret pattern per copy</h3>
-        <p>A secret seed gives every copy an independent left/right pattern. Your message is stored in the private key next to that pattern, never printed as text.</p>
+        <p>A secret 256-bit key, through HMAC-SHA256, gives every copy an independent left/right pattern that nobody can predict or forge. Your message is stored in the sealed private key next to that pattern, never printed as text.</p>
       </article>
       <article>
         <div class="how-art"><div class="gauge"><i style="height:22%"></i><i style="height:30%"></i><i style="height:18%"></i><i class="hit" style="height:92%"></i><i style="height:26%"></i><i style="height:14%"></i></div></div>
@@ -281,6 +328,50 @@
     <span>Dept. of ISE, VVCE Mysuru · runs locally, nothing leaves this computer</span>
   </div>
 </footer>
+
+<!-- sign-in gate -->
+<div class="gate" id="gate" hidden>
+  <div class="gate-card">
+    <div class="gate-brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#14213D"/><rect x="7" y="9" width="8" height="3" rx="1.5" fill="#F4F1EA"/><rect x="17" y="9" width="8" height="3" rx="1.5" fill="#F0A35E"/><rect x="7" y="15" width="18" height="3" rx="1.5" fill="#F4F1EA"/><rect x="7" y="21" width="11" height="3" rx="1.5" fill="#F4F1EA"/></svg>
+      <span>StegaTrack</span>
+    </div>
+
+    <form id="loginForm" autocomplete="on">
+      <h2>Sign in</h2>
+      <p class="muted small">Only named staff of the exam cell can issue papers or trace leaks.</p>
+      <label class="fld"><span>User name</span><input id="liUser" autocomplete="username" required></label>
+      <label class="fld"><span>Password</span><input id="liPass" type="password" autocomplete="current-password" required></label>
+      <label class="fld" id="liCodeRow" hidden><span>6-digit code from your authenticator app</span><input id="liCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123 456"></label>
+      <p class="err" id="liErr" role="alert"></p>
+      <button class="btn primary big" type="submit">Sign in</button>
+    </form>
+
+    <form id="setupForm" autocomplete="off" hidden>
+      <h2>Create the first admin</h2>
+      <p class="muted small">No accounts exist yet. This account can add issuers and investigators.</p>
+      <label class="fld"><span>User name</span><input id="suUser" autocomplete="username" required></label>
+      <label class="fld"><span>Password (at least 10 characters)</span><input id="suPass" type="password" autocomplete="new-password" required></label>
+      <label class="fld"><span>Repeat password</span><input id="suPass2" type="password" autocomplete="new-password" required></label>
+      <p class="err" id="suErr" role="alert"></p>
+      <button class="btn primary big" type="submit">Create account</button>
+    </form>
+
+    <div id="gateVerify" hidden>
+      <h2>Verify a report</h2>
+      <div class="verify-slot"></div>
+    </div>
+    <p class="gate-foot"><button class="link" type="button" id="gateSwap">Verify a report without signing in</button></p>
+  </div>
+</div>
+
+<!-- dialogs -->
+<div class="modal" id="modal" hidden>
+  <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="row-between"><h3 id="modalTitle"></h3><button class="x" type="button" id="modalClose" aria-label="Close">×</button></div>
+    <div id="modalBody"></div>
+  </div>
+</div>
 
 <!-- sessions drawer -->
 <div class="drawer" id="drawer" hidden>

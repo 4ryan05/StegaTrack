@@ -14,7 +14,7 @@ python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt
 
 # 1. once per exam: analyse the paper (keep the output folder private)
-.venv/Scripts/python -m stegatrack prepare exam.pdf --centers centers.csv --out exam_key
+.venv/Scripts/python -m stegatrack prepare exam.pdf --centers centers.csv --out exam_key --seal
 
 # 2. one marked PDF per center -> print each at 100% scale
 .venv/Scripts/python -m stegatrack embed --exam exam_key --out to_print
@@ -110,9 +110,37 @@ Rule of thumb: about 40 readable words are needed for a MATCH with
 .venv/Scripts/python tools/run_tests.py --centers 5000
 ```
 
+## Security
+
+- **Keyed patterns.** Each center's pattern is HMAC-SHA256 output under a
+  random 256-bit exam key (`stegatrack/security.py`), so without the key no
+  pattern can be predicted or forged. The key is never printed on the paper.
+- **Sealed key.** The key is stored encrypted (AES-256-GCM, key derived from a
+  passphrase with scrypt): `prepare --seal`, or always in the web app.
+- **Signed manifest.** `manifest.json` holds the SHA-256 of every file in the
+  exam directory. If a page, the center list or the key is changed, tracing is
+  refused (`stegatrack verify --exam exam_key`).
+- **Tamper check.** Every trace reports words moved by amounts the marking never
+  uses, or marked words moved back to neutral, as "page appears altered".
+- **Signed reports (web app).** Each trace produces an Ed25519-signed evidence
+  report (PDF with the signed JSON attached). Anyone can check it on the
+  "Verify a report" page without signing in.
+- **Accounts (web app).** Personal sign-in with scrypt-hashed passwords,
+  optional TOTP two-factor codes, lockout after 5 wrong passwords, three roles
+  (issuer, investigator, admin) and a hash-chained activity log.
+
+```bash
+.venv/Scripts/python -m webapp.server                        # first visit creates the admin
+STEGATRACK_DEMO=1 .venv/Scripts/python -m webapp.server      # demo: no sign-in (never for real exams)
+```
+
+The site only listens on 127.0.0.1. To serve it on a network, set
+`STEGATRACK_HOST` together with `STEGATRACK_TLS_CERT` and `STEGATRACK_TLS_KEY`
+(it refuses plain HTTP off localhost).
+
 ## Practical notes
 
-- **Keep `exam_key/` secret.** With it, someone could read or forge marks.
+- **Keep `exam_key/` secret** and use `--seal`: the key inside is then useless without the passphrase.
 - **Print at 100% scale** from the generated PDFs. "Fit to page" is usually
   still fine (alignment handles scale), but test it with your printer.
 - **Batch speed:** about 0.12 s per page per center on 12 cores. A 30-page

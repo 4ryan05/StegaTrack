@@ -18,12 +18,18 @@ import math
 import cv2
 import numpy as np
 
-from .common import imread, pattern
-from .exam import FEATURE_COUNT, FEATURE_WORK, load_exam
+from .common import imread
+from .exam import FEATURE_COUNT, FEATURE_WORK, LockedError, exam_pattern, is_locked, load_exam
 from .layout import to_gray
 
 MATCH_P = 1e-6        # family-wise false-accusation probability for MATCH
 INCONCLUSIVE_P = 1e-2
+# Every marked word sits exactly +-1 shift from its neighbours' midpoint. A
+# reading this far out (>= 1.6 shifts, i.e. >= 3.2 px at the 2 px default) is a
+# movement we never made; many of them mean the page was altered after printing.
+TAMPER_ABS = 1.6
+TAMPER_MIN_WORDS = 8
+TAMPER_FRACTION = 0.10
 
 
 # -------------------------------------------------------------- alignment
@@ -279,7 +285,7 @@ class Patterns:
     def page(self, p):
         if p not in self.cache:
             n = len(self.exam["pages"][p]["slots"])
-            self.cache[p] = np.stack([pattern(self.exam["seed"], p, c, n)
+            self.cache[p] = np.stack([exam_pattern(self.exam, p, c, n)
                                       for c in range(len(self.exam["centers"]))])
         return self.cache[p]
 
@@ -361,8 +367,32 @@ def _load_pages(exam):
     return pages
 
 
-def trace(exam_dir, photo_paths, log=print):
-    exam = load_exam(exam_dir)
+def tamper_check(readings):
+    """Signs that a marked page was altered after printing.
+
+    A genuine marked word reads close to +-1. Readings of 1.6 or more are
+    movements the embedder never makes (somebody moved words further), and a
+    page whose clean words read +-1 while many others read ~0 had shifts
+    undone. An unmarked original reads ~0 everywhere and is not flagged.
+    """
+    vals = np.concatenate([v for _, _, v in readings]) if readings else np.zeros(0)
+    a = np.abs(vals)
+    n = int(len(a))
+    far = int(np.sum(a >= TAMPER_ABS))
+    neutral = int(np.sum(a < 0.35))
+    marked = int(np.sum((a >= 0.6) & (a <= 1.4)))
+    reasons = []
+    if far >= TAMPER_MIN_WORDS and far >= TAMPER_FRACTION * n:
+        reasons.append(f"{far} words moved by an amount the marking never uses")
+    if n and marked >= 0.4 * n and neutral >= TAMPER_MIN_WORDS and neutral >= 0.2 * n:
+        reasons.append(f"{neutral} marked-looking words were moved back to neutral")
+    return {"words": n, "far": far, "neutral": neutral, "suspected": bool(reasons),
+            "reasons": reasons}
+
+
+def read_photos(exam, photo_paths, log=print):
+    """Recognise, align and measure each photo. Needs no key, so a locked
+    exam can still tell whether a photo shows one of its pages."""
     pages = _load_pages(exam)
     readings, photos = [], []
     for path in photo_paths:
@@ -380,9 +410,22 @@ def trace(exam_dir, photo_paths, log=print):
                 "signal": round(float(np.mean(np.abs(vals))), 3) if len(vals) else 0.0}
         photos.append(info)
         log(f"{path}: page {p + 1}, {len(ids)} of {len(pages[p]['slots'])} word slots read")
+    return readings, photos
+
+
+def score(exam, readings, photos):
+    if readings and is_locked(exam):
+        raise LockedError("this exam key is sealed: give its passphrase")
     patterns = Patterns(exam)
     groups = [(label, score_centers(patterns, rs)) for label, rs in evidence_groups(exam, readings)]
     result = verdict(exam, groups)
     result["photos"] = photos
     result["slots_read"] = int(sum(len(r[1]) for r in readings))
+    result["tamper"] = tamper_check(readings)
     return result
+
+
+def trace(exam_dir, photo_paths, log=print, passphrase=None, key=None):
+    exam = load_exam(exam_dir, passphrase, key)
+    readings, photos = read_photos(exam, photo_paths, log)
+    return score(exam, readings, photos)
