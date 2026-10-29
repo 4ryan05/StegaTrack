@@ -1,6 +1,6 @@
 # StegaTrack demo website.
 # Works on Hugging Face Spaces (Docker SDK, port 7860) and on Render/Railway/Fly
-# (they set $PORT). Set STEGATRACK_PASSWORD in the host's secrets when public.
+# (they set $PORT). The first visitor creates the admin account: do that right after deploying.
 FROM python:3.13-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0 \

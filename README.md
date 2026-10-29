@@ -7,12 +7,75 @@ copy, selected words are moved about 0.17 mm left or right in a pattern unique
 to that center. Nobody can see it, but a photo of even part of a page shows
 which pattern it carries.
 
-## Workflow
+## Getting started
+
+### Requirements
+
+- **Python 3.12 or newer** (the pinned numpy 2.5 needs it), from python.org
+- **Git**, to download the code
+- Windows, macOS or Linux; a normal laptop CPU is enough (no GPU)
+- About 1 GB of free disk space for the libraries
+
+### Install (once)
 
 ```bash
+git clone https://github.com/4ryan05/StegaTrack.git
+cd StegaTrack
 python -m venv .venv
-.venv/Scripts/python -m pip install -r requirements.txt
+.venv/Scripts/python -m pip install -r requirements.txt -r webapp/requirements.txt
+```
 
+On macOS or Linux, use `.venv/bin/python` instead of `.venv/Scripts/python`.
+
+### Run the website
+
+```bash
+.venv/Scripts/python -m webapp.server
+```
+
+Then open **http://localhost:5000** in a browser. The first visit asks you to
+create the admin account; the admin then adds issuers and investigators.
+Keep the terminal open while using the site; press Ctrl+C to stop it.
+
+Upload a question paper, type one message per copy (e.g. a centre name) and
+download the marked PDFs. **Decode** takes an encoded PDF or photos of a
+printed copy, finds the paper and copy by itself, and shows the message. A
+camera simulator can also "photograph" a copy for a leak demo. Each message
+is kept in the sealed exam key against its copy's pattern; decoding finds the
+pattern and returns the message.
+
+Everything stays on your own computer: accounts, papers, exam keys and signed
+reports are stored in `webapp/data/`, which is never uploaded to GitHub.
+Keep that folder private and backed up.
+
+### Demo mode (presentations)
+
+```bash
+# Windows PowerShell
+$env:STEGATRACK_DEMO="1"; .venv/Scripts/python -m webapp.server
+# macOS / Linux
+STEGATRACK_DEMO=1 .venv/bin/python -m webapp.server
+```
+
+Skips sign-in and makes passphrases optional, with a banner saying so.
+Never use demo mode for a real exam.
+
+### Hosting online
+
+The `Dockerfile` runs the site with gunicorn on `$PORT` (default 7860), e.g.
+as a Hugging Face Space (Docker SDK) or on Render. Anyone who reaches the site
+sees the sign-in page; the first visitor creates the admin account, so create
+it yourself straight after deploying. Use the host's HTTPS address. Hosted
+storage is usually wiped on restart; set `STEGATRACK_DATA` to a persistent
+disk if the host offers one. Decoding a 3-page PDF peaks at about 0.9 GB of
+RAM, so 512 MB free tiers (e.g. Render free) are too small; a free Hugging
+Face CPU Space is enough. For a real exam, an offline computer is safer.
+
+## Workflow
+
+The same steps from the command line:
+
+```bash
 # 1. once per exam: analyse the paper (keep the output folder private)
 .venv/Scripts/python -m stegatrack prepare exam.pdf --centers centers.csv --out exam_key --seal
 
@@ -22,29 +85,6 @@ python -m venv .venv
 # 3. a leak appears: trace it (several photos of the same copy can be given together)
 .venv/Scripts/python -m stegatrack trace --exam exam_key leak1.jpg leak2.jpg
 ```
-
-### Demo website
-
-```bash
-.venv/Scripts/python -m pip install -r webapp/requirements.txt
-.venv/Scripts/python -m webapp.server        # then open http://127.0.0.1:5000
-```
-
-Upload a question paper, type one message per copy (e.g. a centre name) and
-download the marked PDFs. **Decode** takes an encoded PDF or photos of a
-printed copy, finds the paper and copy by itself, and shows the message. A
-camera simulator can also "photograph" a copy for a leak demo. Each message
-is kept in the private key against its copy's pattern; decoding finds the
-pattern and returns the message. Sessions (keys included) are stored in
-`webapp/data/`, which is git-ignored.
-
-**Hosting.** The `Dockerfile` runs the site with gunicorn on `$PORT`
-(default 7860), e.g. as a Hugging Face Space (Docker SDK) or on Render.
-Set `STEGATRACK_PASSWORD` to require a password, since anyone who can open
-the site can see every encoded paper. Hosted storage is usually wiped on
-restart; set `STEGATRACK_DATA` to a persistent disk if the host offers one.
-Decoding a 3-page PDF peaks at about 0.9 GB of RAM, so 512 MB free tiers
-(e.g. Render free) are too small; a free Hugging Face CPU Space is enough.
 
 `centers.csv` has one `code,name` per line (a header row is fine). You can
 also pass a number, e.g. `--centers 500`, to get codes C0001…C0500.
