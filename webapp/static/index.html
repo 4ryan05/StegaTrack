@@ -1,28 +1,36 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>StegaTrack · Invisible word-shift fingerprints</title>
+<meta name="color-scheme" content="dark light">
+<script src="/static/theme.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400..700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314213D'/%3E%3Crect x='7' y='9' width='8' height='3' rx='1.5' fill='%23F4F1EA'/%3E%3Crect x='17' y='9' width='8' height='3' rx='1.5' fill='%23F0A35E'/%3E%3Crect x='7' y='15' width='18' height='3' rx='1.5' fill='%23F4F1EA'/%3E%3Crect x='7' y='21' width='11' height='3' rx='1.5' fill='%23F4F1EA'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect x='1' y='1' width='26' height='26' rx='7' fill='%23060D09' stroke='%233EE08A' stroke-width='1.5'/%3E%3Cpath d='M7 10h5M14 10h7M7 14h3M12.5 14h8.5M7 18h8M17 18h4' stroke='%233EE08A' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E">
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 
 <header class="nav">
   <div class="wrap nav-in">
     <a class="brand" href="#top" aria-label="StegaTrack home">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#14213D"/><rect x="7" y="9" width="8" height="3" rx="1.5" fill="#F4F1EA"/><rect x="17" y="9" width="8" height="3" rx="1.5" fill="#F0A35E"/><rect x="7" y="15" width="18" height="3" rx="1.5" fill="#F4F1EA"/><rect x="7" y="21" width="11" height="3" rx="1.5" fill="#F4F1EA"/></svg>
+      <svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="7" stroke="currentColor" stroke-width="1.5"/><path d="M7 10h5M14 10h7M7 14h3M12.5 14h8.5M7 18h8M17 18h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       <span>StegaTrack</span>
     </a>
-    <nav class="links">
+    <nav class="links" aria-label="Sections">
       <a href="#encode" data-roles="issuer admin">Encode</a>
       <a href="#trace" data-roles="investigator admin">Decode</a>
+      <a href="#visualise">Visualiser</a>
       <a href="#how">How it works</a>
     </nav>
+    <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch to light mode" title="Toggle light and dark mode">
+      <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+    </button>
     <button class="btn ghost small" id="sessionsBtn" type="button">Previous papers</button>
     <div class="who" id="who" hidden>
       <button class="who-btn" id="whoBtn" type="button" aria-haspopup="menu" aria-expanded="false">
@@ -37,44 +45,61 @@
       </div>
     </div>
   </div>
+  <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
 </header>
 <div class="demo-bar" id="demoBar" hidden>DEMO MODE · sign-in and passphrases are skipped. Never use demo mode for a real exam.</div>
 
 <section class="hero" id="top">
+  <div class="hero-grid" aria-hidden="true"></div>
   <div class="wrap hero-in">
-    <p class="eyebrow light">Word-shift steganography · forensic traitor tracing</p>
-    <h1>Every copy of the paper carries its own invisible signature.</h1>
-    <p class="lede">Upload a question paper, type the message each copy should carry, and download marked PDFs. Selected words move by 0.17&nbsp;mm in a secret pattern. A phone photo of a leaked page brings the message back, with the odds of a false accusation.</p>
-    <div class="hero-stats">
-      <div><b>0.17&nbsp;mm</b><span>word shift at 300&nbsp;dpi</span></div>
-      <div><b>0</b><span>pixels changed outside the moved words</span></div>
-      <div><b>≤&nbsp;10⁻⁶</b><span>false-accusation chance for a MATCH</span></div>
+    <div class="hero-copy">
+      <p class="pill"><i></i>Word-shift steganography · forensic traitor tracing</p>
+      <h1>Every copy carries its own <em>invisible</em> signature.</h1>
+      <p class="lede">Upload a question paper, type the message each copy should carry, and download marked PDFs. Selected words move by 0.17&nbsp;mm in a secret pattern. A phone photo of a leaked page brings the message back, with the odds of a false accusation.</p>
+      <div class="hero-cta">
+        <a class="btn primary big" href="#encode">Encode a paper <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+        <a class="btn ghost big" href="#trace">Trace a leak</a>
+        <a class="btn text big" href="#visualise"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Watch it work</a>
+      </div>
     </div>
-    <div class="hero-cta">
-      <a class="btn primary" href="#encode">Encode a paper</a>
-      <a class="btn outline-light" href="#how">See how it works</a>
-    </div>
-  </div>
-  <div class="hero-art" aria-hidden="true">
-    <div class="sheet">
-      <i style="width:72%"></i><i style="width:88%"></i><i class="shift r" style="width:64%"></i>
-      <i style="width:80%"></i><i class="shift l" style="width:70%"></i><i style="width:84%"></i>
-      <i style="width:52%"></i><i class="shift r" style="width:76%"></i><i style="width:66%"></i>
+    <div class="hero-demo">
+      <div class="demo-card" id="heroDemo">
+        <div class="demo-top">
+          <span>copy C0017 · page 2 of 4</span>
+          <button type="button" class="chip-btn" id="heroReveal" aria-pressed="false">Reveal marks</button>
+        </div>
+        <div class="demo-paper">
+          <div class="scanline" aria-hidden="true"></div>
+          <p><b>Q14.</b> A particle of <span class="mw l">mass</span> 2 kg moves along a straight <span class="mw r">line</span> under a force that varies with <span class="mw l">time</span> as F = 6t N. Find the impulse <span class="mw r">delivered</span> between t = 0 and t = 4 s, and the <span class="mw r">speed</span> of the particle at t = 4 s if it <span class="mw l">starts</span> from rest.</p>
+          <p><b>Q15.</b> State the work–energy <span class="mw r">theorem</span> and use it to find the <span class="mw l">work</span> done by the force over the same <span class="mw l">interval</span>.</p>
+        </div>
+        <div class="demo-foot"><span>shift ±2 px · 0.17 mm at 300 dpi</span><span class="acc">9 slots · −+−++−+−−</span></div>
+      </div>
+      <p class="demo-cap">Motion exaggerated ×3 so you can see it. On paper it sits below what a reader notices.</p>
     </div>
   </div>
 </section>
 
-<main>
+<section class="facts" aria-label="Key figures">
+  <div class="wrap facts-in">
+    <div data-reveal><b>0.17&nbsp;mm</b><span>word shift at 300&nbsp;dpi</span></div>
+    <div data-reveal><b>0</b><span>pixels changed outside the moved words</span></div>
+    <div data-reveal><b>≤&nbsp;10⁻⁶</b><span>false-accusation chance for a MATCH</span></div>
+    <div data-reveal><b>256-bit</b><span>secret key per paper, HMAC-SHA256 patterns</span></div>
+  </div>
+</section>
+
+<main id="main">
 <!-- ============================== ENCODE ============================== -->
 <section class="block" id="encode" data-roles="issuer admin">
   <div class="wrap">
-    <div class="sec-head">
-      <p class="eyebrow">Step 1</p>
+    <div class="sec-head" data-reveal>
+      <p class="eyebrow">01 / Encode</p>
       <h2>Encode a question paper</h2>
       <p class="muted">Each message becomes one uniquely marked copy, for example one per exam centre.</p>
     </div>
 
-    <form id="encodeForm" class="card grid-2" autocomplete="off">
+    <form id="encodeForm" class="card grid-2" autocomplete="off" data-reveal>
       <div class="col">
         <h3><span class="num">1</span>Question paper</h3>
         <label class="drop" id="paperDrop">
@@ -193,13 +218,13 @@
 <!-- ============================== TRACE ============================== -->
 <section class="block alt" id="trace" data-roles="investigator admin">
   <div class="wrap">
-    <div class="sec-head">
-      <p class="eyebrow">Step 2</p>
+    <div class="sec-head" data-reveal>
+      <p class="eyebrow">02 / Decode</p>
       <h2>Decode the hidden message</h2>
       <p class="muted" id="traceIntro">Upload an encoded PDF, or photos of a printed copy. The decoder works out which paper and which copy it is by itself.</p>
     </div>
 
-    <div class="card trace" id="traceCard">
+    <div class="card trace" id="traceCard" data-reveal>
       <div class="tabs big" role="tablist">
         <button type="button" data-ttab="upload" class="on">Decode a file</button>
         <button type="button" data-ttab="sim">Simulate a phone photo</button>
@@ -287,36 +312,111 @@
   </div>
 </section>
 
-<!-- ============================== HOW ============================== -->
-<section class="block" id="how">
+<!-- ============================== VISUALISER ============================== -->
+<section class="block" id="visualise">
   <div class="wrap">
-    <div class="sec-head">
-      <p class="eyebrow">How it works</p>
+    <div class="sec-head" data-reveal>
+      <p class="eyebrow">03 / Live visualiser</p>
+      <h2>Watch a copy get marked, leaked and traced</h2>
+      <p class="muted">Pick a centre and play the pipeline. In decode mode, throw blur, tilt and recompression at the photo and see whether the score holds up.</p>
+    </div>
+
+    <div class="card viz" id="viz" data-reveal>
+      <div class="viz-bar">
+        <div class="seg-tabs" role="tablist" aria-label="Visualiser mode">
+          <button type="button" role="tab" data-vzmode="encode" aria-selected="true" class="on">Encode</button>
+          <button type="button" role="tab" data-vzmode="decode" aria-selected="false">Decode</button>
+        </div>
+        <div class="viz-centres" role="group" aria-label="Centre"><span class="mono-lbl">Centre</span><span id="vzCentres"></span></div>
+        <div class="seg-tabs" id="vzPresets" role="group" aria-label="Camera preset" hidden></div>
+      </div>
+
+      <div class="viz-grid">
+        <div class="viz-stage">
+          <div class="viz-paper" id="vzPaper">
+            <div class="viz-paper-top"><span>PHYSICS · PAPER II · PAGE 2</span><span id="vzTag">CLEAN MASTER</span></div>
+            <p id="vzText"></p>
+            <div id="vzKps" aria-hidden="true"></div>
+          </div>
+        </div>
+        <div class="viz-side">
+          <div class="viz-panel">
+            <div class="row-between"><span class="mono-lbl">Pipeline</span><span class="mono-lbl acc" id="vzCount">1 / 6</span></div>
+            <div class="viz-prog"><i id="vzProg"></i></div>
+            <ol class="viz-steps" id="vzSteps"></ol>
+          </div>
+          <div class="viz-panel" id="vzPattern">
+            <div class="row-between"><span class="mono-lbl" id="vzPatTitle">Pattern</span><span class="mono-lbl" id="vzSlotCount"></span></div>
+            <div class="viz-bits" id="vzBits"></div>
+          </div>
+          <div class="viz-panel" id="vzScores" hidden>
+            <div class="row-between"><span class="mono-lbl">Centre scores · z</span><span class="viz-verdict" id="vzVerdict">RUNNING</span></div>
+            <div class="viz-bars" id="vzBars"></div>
+            <p class="small muted" id="vzP"></p>
+          </div>
+        </div>
+      </div>
+
+      <div class="viz-ctrl">
+        <button type="button" class="btn primary" id="vzPlay">Pause</button>
+        <button type="button" class="btn ghost" id="vzStepBtn">Step</button>
+        <button type="button" class="btn ghost" id="vzReplay">Replay</button>
+        <label class="viz-mag"><span class="mono-lbl">Exaggerate ×<b id="vzMagVal">5</b></span><input type="range" id="vzMag" min="1" max="10" step="1" value="5"></label>
+      </div>
+      <div class="viz-log" id="vzLog" aria-live="polite"></div>
+      <p class="viz-note">A simplified model for illustration: the pattern here comes from a toy hash, not the exam key, and the photo noise is simulated. Real traces run through the Decode section above.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== HOW ============================== -->
+<section class="block alt" id="how">
+  <div class="wrap">
+    <div class="sec-head" data-reveal>
+      <p class="eyebrow">04 / How it works</p>
       <h2>A bit is where a word sits, not how dark it is</h2>
       <p class="muted">Printing and phone cameras blur and smudge ink, but they keep geometry. So the mark is stored in word positions.</p>
     </div>
     <div class="how">
-      <article>
+      <article data-reveal>
         <div class="how-art"><div class="w3"><i></i><i class="mid r"></i><i></i></div></div>
-        <h3>1 · Select and shift</h3>
+        <p class="mono-lbl">Prepare + embed</p>
+        <h3>Select and shift</h3>
         <p>The paper is rendered at 300 dpi. In each line, word triples are found, and the middle word moves 2&nbsp;px left or right. Only its ink moves: the paper beneath is rebuilt, so logos, tints and watermarks stay put.</p>
       </article>
-      <article>
+      <article data-reveal>
         <div class="how-art"><div class="pat"><i class="r"></i><i class="l"></i><i class="r"></i><i class="r"></i><i class="l"></i><i class="l"></i><i class="r"></i><i class="l"></i><i class="r"></i><i class="l"></i><i class="r"></i><i class="r"></i></div></div>
-        <h3>2 · One secret pattern per copy</h3>
+        <p class="mono-lbl">Key</p>
+        <h3>One secret pattern per copy</h3>
         <p>A secret 256-bit key, through HMAC-SHA256, gives every copy an independent left/right pattern that nobody can predict or forge. Your message is stored in the sealed private key next to that pattern, never printed as text.</p>
       </article>
-      <article>
+      <article data-reveal>
         <div class="how-art"><div class="gauge"><i style="height:22%"></i><i style="height:30%"></i><i style="height:18%"></i><i class="hit" style="height:92%"></i><i style="height:26%"></i><i style="height:14%"></i></div></div>
-        <h3>3 · Trace with exact odds</h3>
+        <p class="mono-lbl">Trace</p>
+        <h3>Trace with exact odds</h3>
         <p>The photo is matched to its page and aligned, and each word's offset from its neighbours is measured. Every copy is scored with z = Σ s·b / √Σ s². A wrong copy has mean 0 and variance 1, so the false-accusation chance is computed, not guessed.</p>
       </article>
     </div>
-    <div class="verdicts">
+    <div class="verdicts" data-reveal>
       <div><span class="badge MATCH">MATCH</span><p>One copy, with under a one-in-a-million chance of being wrong.</p></div>
       <div><span class="badge MULTIPLE_MATCHES">MULTIPLE MATCHES</span><p>The leak combines pages from more than one copy.</p></div>
       <div><span class="badge INCONCLUSIVE">INCONCLUSIVE</span><p>A suspect, but too few words. Get more of the page.</p></div>
       <div><span class="badge NO_MATCH">NO MATCH</span><p>Not a marked copy, or unreadable. Nobody is accused.</p></div>
+    </div>
+
+    <div class="cli" data-reveal>
+      <div class="cli-copy">
+        <p class="eyebrow">Or from the terminal</p>
+        <h3>Four commands, start to finish</h3>
+        <p class="muted">The web app runs on the same library. Passphrases come from an environment variable or a hidden prompt, never a command-line argument.</p>
+      </div>
+      <div class="term">
+        <div class="term-top"><i></i><i></i><i></i><button type="button" class="term-copy" id="cliCopy">Copy</button></div>
+<pre id="cliText"><span class="pr">$</span> python -m stegatrack prepare exam.pdf --centers 500 --out exam_key --seal
+<span class="pr">$</span> python -m stegatrack embed --exam exam_key --out to_print
+<span class="pr">$</span> python -m stegatrack trace --exam exam_key leak1.jpg --passphrase-env STEGA_PASS
+<span class="pr">$</span> python -m stegatrack verify --exam exam_key</pre>
+      </div>
     </div>
   </div>
 </section>
@@ -324,16 +424,17 @@
 
 <footer class="foot">
   <div class="wrap foot-in">
-    <span>StegaTrack · Word-Shift Steganography for Forensic Traitor Tracing in Physical Examination Paper Leaks</span>
+    <span><b>StegaTrack</b> · Word-Shift Steganography for Forensic Traitor Tracing in Physical Examination Paper Leaks</span>
     <span>Dept. of ISE, VVCE Mysuru · runs locally, nothing leaves this computer</span>
   </div>
 </footer>
 
 <!-- sign-in gate -->
 <div class="gate" id="gate" hidden>
+  <div class="gate-grid" aria-hidden="true"></div>
   <div class="gate-card">
     <div class="gate-brand">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#14213D"/><rect x="7" y="9" width="8" height="3" rx="1.5" fill="#F4F1EA"/><rect x="17" y="9" width="8" height="3" rx="1.5" fill="#F0A35E"/><rect x="7" y="15" width="18" height="3" rx="1.5" fill="#F4F1EA"/><rect x="7" y="21" width="11" height="3" rx="1.5" fill="#F4F1EA"/></svg>
+      <svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="7" stroke="currentColor" stroke-width="1.5"/><path d="M7 10h5M14 10h7M7 14h3M12.5 14h8.5M7 18h8M17 18h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       <span>StegaTrack</span>
     </div>
 
@@ -383,5 +484,6 @@
 </div>
 
 <script src="/static/app.js"></script>
+<script src="/static/ui.js"></script>
 </body>
 </html>
